@@ -1,5 +1,6 @@
 package com.example.match3;
 
+import javafx.animation.PauseTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -12,6 +13,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 import java.util.HashSet;
 import java.util.Random;
@@ -33,6 +35,7 @@ public class GameBoard extends BorderPane {
     private final Stage stage;
     private final GameLevel level;
     private final Random random = new Random();
+    private final AiMoveAdvisor aiAdvisor = new AiMoveAdvisor();
 
     private final int[][] grid = new int[ROWS][COLS];
     private final StackPane[][] cells = new StackPane[ROWS][COLS];
@@ -42,12 +45,18 @@ public class GameBoard extends BorderPane {
     private final Label movesLabel = new Label();
     private final Label statusLabel = new Label("Кликни на плитку, затем на соседнюю (вверх/вниз/влево/вправо)");
 
+    private PauseTransition hintClearTimer;
+
     private boolean infiniteMode = false;
     private int targetScore = 1000;
     private int score = 0;
     private int movesLeft = 20;
     private int selectedRow = -1;
     private int selectedCol = -1;
+    private int hintR1 = -1;
+    private int hintC1 = -1;
+    private int hintR2 = -1;
+    private int hintC2 = -1;
     private boolean finished = false;
 
     public GameBoard(Stage stage, GameLevel level) {
@@ -78,13 +87,19 @@ public class GameBoard extends BorderPane {
         Label targetLabel = new Label(targetText);
         targetLabel.setStyle("-fx-text-fill: #b8c4d4; -fx-font-size: 16px;");
 
+        Button hintBtn = new Button("Подсказка");
+        hintBtn.setOnAction(e -> showAiHint());
+
+        Button autoBtn = new Button("Автоход");
+        autoBtn.setOnAction(e -> stepAutoMove());
+
         Button restartBtn = new Button("Заново");
         restartBtn.setOnAction(e -> new GameBoard(stage, level).show());
 
         Button menuBtn = new Button("В меню");
         menuBtn.setOnAction(e -> new MainMenu(stage).show());
 
-        HBox topBar = new HBox(24, scoreLabel, movesLabel, targetLabel, restartBtn, menuBtn);
+        HBox topBar = new HBox(14, scoreLabel, movesLabel, targetLabel, hintBtn, autoBtn, restartBtn, menuBtn);
         topBar.setAlignment(Pos.CENTER);
         topBar.setPadding(new Insets(0, 0, 16, 0));
         setTop(topBar);
@@ -106,6 +121,78 @@ public class GameBoard extends BorderPane {
         updateHud();
     }
 
+    private void showAiHint() {
+        if (finished || (!infiniteMode && movesLeft <= 0)) {
+            return;
+        }
+        AiMoveAdvisor.Move best = aiAdvisor.findBestMove(grid);
+        if (best == null) {
+            statusLabel.setText("ИИ не нашёл доступных ходов на поле");
+            return;
+        }
+
+        clearHint();
+        hintR1 = best.r1();
+        hintC1 = best.c1();
+        hintR2 = best.r2();
+        hintC2 = best.c2();
+        renderCell(hintR1, hintC1);
+        renderCell(hintR2, hintC2);
+
+        statusLabel.setText("ИИ-подсказка: (" + (hintR1 + 1) + "," + (hintC1 + 1) + ") ↔ ("
+                + (hintR2 + 1) + "," + (hintC2 + 1) + ") — " + best.reason());
+
+        hintClearTimer = new PauseTransition(Duration.seconds(2.5));
+        hintClearTimer.setOnFinished(ev -> clearHint());
+        hintClearTimer.play();
+    }
+
+    private void clearHint() {
+        if (hintClearTimer != null) {
+            hintClearTimer.stop();
+            hintClearTimer = null;
+        }
+        int r1 = hintR1, c1 = hintC1, r2 = hintR2, c2 = hintC2;
+        hintR1 = hintC1 = hintR2 = hintC2 = -1;
+        if (inBounds(r1, c1)) renderCell(r1, c1);
+        if (inBounds(r2, c2)) renderCell(r2, c2);
+    }
+
+    private boolean inBounds(int r, int c) {
+        return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+    }
+
+    private void stepAutoMove() {
+        if (finished || (!infiniteMode && movesLeft <= 0)) {
+            return;
+        }
+
+        AiMoveAdvisor.Move best = aiAdvisor.findBestMove(grid);
+        if (best == null) {
+            statusLabel.setText("Автоход: нет доступных совпадений");
+            return;
+        }
+
+        clearHint();
+        selectedRow = -1;
+        selectedCol = -1;
+
+        swap(best.r1(), best.c1(), best.r2(), best.c2());
+        Set<Long> matched = findMatches();
+        if (matched.isEmpty()) {
+            swap(best.r1(), best.c1(), best.r2(), best.c2());
+            return;
+        }
+
+        if (!infiniteMode) {
+            movesLeft--;
+        }
+        int gained = resolveMatches(matched);
+        updateHud();
+        statusLabel.setText("Автоход: +" + gained + " очков (" + best.reason() + ")");
+        checkEndConditions();
+    }
+
     private void fillInitialBoard() {
         for (int r = 0; r < ROWS; r++) {
             for (int c = 0; c < COLS; c++) {
@@ -121,7 +208,8 @@ public class GameBoard extends BorderPane {
     private boolean causesInitialMatch(int r, int c, int colorIdx) {
         if (c >= 2 && grid[r][c - 1] == colorIdx && grid[r][c - 2] == colorIdx) {
             return true;
-        }return r >= 2 && grid[r - 1][c] == colorIdx && grid[r - 2][c] == colorIdx;
+        }
+        return r >= 2 && grid[r - 1][c] == colorIdx && grid[r - 2][c] == colorIdx;
     }
 
     private void buildGridUi() {
@@ -150,8 +238,11 @@ public class GameBoard extends BorderPane {
         rect.setFill(PALETTE[grid[r][c]]);
         cell.getChildren().add(rect);
 
+        boolean isHint = (r == hintR1 && c == hintC1) || (r == hintR2 && c == hintC2);
         if (r == selectedRow && c == selectedCol) {
             cell.setStyle("-fx-border-color: #ffffff; -fx-border-width: 3; -fx-border-radius: 10; -fx-background-color: rgba(255,255,255,0.15); -fx-background-radius: 10;");
+        } else if (isHint) {
+            cell.setStyle("-fx-border-color: #00f5d4; -fx-border-width: 3; -fx-border-radius: 10; -fx-background-color: rgba(0,245,212,0.22); -fx-background-radius: 10;");
         } else {
             cell.setStyle("-fx-border-color: transparent; -fx-border-width: 3;");
         }
@@ -161,6 +252,7 @@ public class GameBoard extends BorderPane {
         if (finished || (!infiniteMode && movesLeft <= 0)) {
             return;
         }
+        clearHint();
 
         if (selectedRow == -1) {
             selectedRow = r;
@@ -268,7 +360,8 @@ public class GameBoard extends BorderPane {
                 grid[r][c] = -1;
             }
 
-            for (int c = 0; c < COLS; c++) {int writeRow = ROWS - 1;
+            for (int c = 0; c < COLS; c++) {
+                int writeRow = ROWS - 1;
                 for (int r = ROWS - 1; r >= 0; r--) {
                     if (grid[r][c] != -1) {
                         grid[writeRow][c] = grid[r][c];
