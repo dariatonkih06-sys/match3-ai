@@ -44,9 +44,9 @@ public class CustomLevelDialog {
         scoreField.setPrefWidth(100);
         HBox scoreBox = row("Целевой счет:", scoreField);
 
-        TextField wallsField = new TextField("10");
+        TextField wallsField = new TextField("5");
         wallsField.setPrefWidth(100);
-        HBox wallsBox = row("Количество стен:", wallsField);
+        HBox wallsBox = row("Заблокированные плитки:", wallsField);
 
         CheckBox infiniteCheck = new CheckBox("Бесконечный режим");
         infiniteCheck.setTextFill(Color.WHITE);

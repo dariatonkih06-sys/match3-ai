@@ -38,6 +38,7 @@ public class GameBoard extends BorderPane {
     private final AiMoveAdvisor aiAdvisor = new AiMoveAdvisor();
 
     private final int[][] grid = new int[ROWS][COLS];
+    private final boolean[][] blocked = new boolean[ROWS][COLS];
     private final StackPane[][] cells = new StackPane[ROWS][COLS];
     private final GridPane gridPane = new GridPane();
 
@@ -49,6 +50,7 @@ public class GameBoard extends BorderPane {
 
     private boolean infiniteMode = false;
     private int targetScore = 1000;
+    private int blocksCount = 0;
     private int score = 0;
     private int movesLeft = 20;
     private int selectedRow = -1;
@@ -75,6 +77,7 @@ public class GameBoard extends BorderPane {
         infiniteMode = (level != null) && level.isInfiniteMode();
         targetScore = (level != null) ? level.getTargetScore() : 1000;
         int diff = (level != null) ? level.getDifficulty() : 1;
+        blocksCount = (level != null) ? Math.min(20, Math.max(0, level.getWallsCount())) : 0;
         movesLeft = Math.max(12, 24 - (diff - 1) * 3);
 
         setPadding(new Insets(20));
@@ -86,6 +89,9 @@ public class GameBoard extends BorderPane {
         String targetText = infiniteMode ? "Режим: Бесконечный" : ("Цель: " + targetScore);
         Label targetLabel = new Label(targetText);
         targetLabel.setStyle("-fx-text-fill: #b8c4d4; -fx-font-size: 16px;");
+
+        Label blocksLabel = new Label("Блоки: " + blocksCount);
+        blocksLabel.setStyle("-fx-text-fill: #9aa7b8; -fx-font-size: 15px;");
 
         Button hintBtn = new Button("Подсказка");
         hintBtn.setOnAction(e -> showAiHint());
@@ -99,7 +105,7 @@ public class GameBoard extends BorderPane {
         Button menuBtn = new Button("В меню");
         menuBtn.setOnAction(e -> new MainMenu(stage).show());
 
-        HBox topBar = new HBox(14, scoreLabel, movesLabel, targetLabel, hintBtn, autoBtn, restartBtn, menuBtn);
+        HBox topBar = new HBox(12, scoreLabel, movesLabel, targetLabel, blocksLabel, hintBtn, autoBtn, restartBtn, menuBtn);
         topBar.setAlignment(Pos.CENTER);
         topBar.setPadding(new Insets(0, 0, 16, 0));
         setTop(topBar);
@@ -116,16 +122,37 @@ public class GameBoard extends BorderPane {
         bottomBar.setPadding(new Insets(14, 0, 0, 0));
         setBottom(bottomBar);
 
+        placeBlocks();
         fillInitialBoard();
         buildGridUi();
         updateHud();
+    }
+
+    private void placeBlocks() {
+        for (int r = 0; r < ROWS; r++) {
+            for (int c = 0; c < COLS; c++) {
+                blocked[r][c] = false;
+            }
+        }
+        int placed = 0;
+        int guard = 0;
+        while (placed < blocksCount && guard < ROWS * COLS * 10) {
+            int r = random.nextInt(ROWS);
+            int c = random.nextInt(COLS);
+            if (!blocked[r][c]) {
+                blocked[r][c] = true;
+                placed++;
+            }
+            guard++;
+        }
+        blocksCount = placed;
     }
 
     private void showAiHint() {
         if (finished || (!infiniteMode && movesLeft <= 0)) {
             return;
         }
-        AiMoveAdvisor.Move best = aiAdvisor.findBestMove(grid);
+        AiMoveAdvisor.Move best = aiAdvisor.findBestMove(grid, blocked);
         if (best == null) {
             statusLabel.setText("ИИ не нашёл доступных ходов на поле");
             return;
@@ -167,7 +194,7 @@ public class GameBoard extends BorderPane {
             return;
         }
 
-        AiMoveAdvisor.Move best = aiAdvisor.findBestMove(grid);
+        AiMoveAdvisor.Move best = aiAdvisor.findBestMove(grid, blocked);
         if (best == null) {
             statusLabel.setText("Автоход: нет доступных совпадений");
             return;
@@ -196,20 +223,28 @@ public class GameBoard extends BorderPane {
     private void fillInitialBoard() {
         for (int r = 0; r < ROWS; r++) {
             for (int c = 0; c < COLS; c++) {
+                if (blocked[r][c]) {
+                    grid[r][c] = -2;
+                    continue;
+                }
                 int colorIdx;
+                int tries = 0;
                 do {
                     colorIdx = random.nextInt(PALETTE.length);
-                } while (causesInitialMatch(r, c, colorIdx));
+                    tries++;
+                } while (causesInitialMatch(r, c, colorIdx) && tries < 40);
                 grid[r][c] = colorIdx;
             }
         }
     }
 
     private boolean causesInitialMatch(int r, int c, int colorIdx) {
-        if (c >= 2 && grid[r][c - 1] == colorIdx && grid[r][c - 2] == colorIdx) {
+        if (c >= 2 && !blocked[r][c - 1] && !blocked[r][c - 2]
+                && grid[r][c - 1] == colorIdx && grid[r][c - 2] == colorIdx) {
             return true;
         }
-        return r >= 2 && grid[r - 1][c] == colorIdx && grid[r - 2][c] == colorIdx;
+        return r >= 2 && !blocked[r - 1][c] && !blocked[r - 2][c]
+                && grid[r - 1][c] == colorIdx && grid[r - 2][c] == colorIdx;
     }
 
     private void buildGridUi() {
@@ -232,10 +267,27 @@ public class GameBoard extends BorderPane {
         StackPane cell = cells[r][c];
         cell.getChildren().clear();
 
+        if (blocked[r][c]) {
+            Rectangle rect = new Rectangle(CELL_SIZE - 6, CELL_SIZE - 6);
+            rect.setArcWidth(12);
+            rect.setArcHeight(12);
+            rect.setFill(Color.web("#14171f"));
+            rect.setStroke(Color.web("#4c5568"));
+            rect.setStrokeWidth(1.5);
+
+            Label mark = new Label("×");
+            mark.setStyle("-fx-text-fill: #6c778c; -fx-font-size: 20px; -fx-font-weight: bold;");
+
+            cell.getChildren().addAll(rect, mark);
+            cell.setStyle("-fx-border-color: transparent; -fx-border-width: 3;");
+            return;
+        }
+
+        int colorIdx = Math.max(0, Math.min(PALETTE.length - 1, grid[r][c]));
         Rectangle rect = new Rectangle(CELL_SIZE - 6, CELL_SIZE - 6);
         rect.setArcWidth(14);
         rect.setArcHeight(14);
-        rect.setFill(PALETTE[grid[r][c]]);
+        rect.setFill(PALETTE[colorIdx]);
         cell.getChildren().add(rect);
 
         boolean isHint = (r == hintR1 && c == hintC1) || (r == hintR2 && c == hintC2);
@@ -249,7 +301,7 @@ public class GameBoard extends BorderPane {
     }
 
     private void handleCellClick(int r, int c) {
-        if (finished || (!infiniteMode && movesLeft <= 0)) {
+        if (finished || (!infiniteMode && movesLeft <= 0) || blocked[r][c]) {
             return;
         }
         clearHint();
@@ -304,6 +356,9 @@ public class GameBoard extends BorderPane {
     }
 
     private void swap(int r1, int c1, int r2, int c2) {
+        if (blocked[r1][c1] || blocked[r2][c2]) {
+            return;
+        }
         int tmp = grid[r1][c1];
         grid[r1][c1] = grid[r2][c2];
         grid[r2][c2] = tmp;
@@ -313,33 +368,39 @@ public class GameBoard extends BorderPane {
         Set<Long> result = new HashSet<>();
 
         for (int r = 0; r < ROWS; r++) {
-            int run = 1;
-            for (int c = 1; c <= COLS; c++) {
-                if (c < COLS && grid[r][c] == grid[r][c - 1]) {
+            int run = 0;
+            int runColor = -1;
+            for (int c = 0; c <= COLS; c++) {
+                int val = (c < COLS && !blocked[r][c]) ? grid[r][c] : -1;
+                if (val >= 0 && val == runColor) {
                     run++;
                 } else {
-                    if (run >= 3) {
+                    if (run >= 3 && runColor >= 0) {
                         for (int k = c - run; k < c; k++) {
                             result.add(key(r, k));
                         }
                     }
-                    run = 1;
+                    runColor = val;
+                    run = (val >= 0) ? 1 : 0;
                 }
             }
         }
 
         for (int c = 0; c < COLS; c++) {
-            int run = 1;
-            for (int r = 1; r <= ROWS; r++) {
-                if (r < ROWS && grid[r][c] == grid[r - 1][c]) {
+            int run = 0;
+            int runColor = -1;
+            for (int r = 0; r <= ROWS; r++) {
+                int val = (r < ROWS && !blocked[r][c]) ? grid[r][c] : -1;
+                if (val >= 0 && val == runColor) {
                     run++;
                 } else {
-                    if (run >= 3) {
+                    if (run >= 3 && runColor >= 0) {
                         for (int k = r - run; k < r; k++) {
                             result.add(key(k, c));
                         }
                     }
-                    run = 1;
+                    runColor = val;
+                    run = (val >= 0) ? 1 : 0;
                 }
             }
         }
@@ -357,22 +418,37 @@ public class GameBoard extends BorderPane {
             for (long k : matched) {
                 int r = (int) (k >> 32);
                 int c = (int) k;
-                grid[r][c] = -1;
+                if (!blocked[r][c]) {
+                    grid[r][c] = -1;
+                }
             }
 
             for (int c = 0; c < COLS; c++) {
-                int writeRow = ROWS - 1;
-                for (int r = ROWS - 1; r >= 0; r--) {
-                    if (grid[r][c] != -1) {
-                        grid[writeRow][c] = grid[r][c];
-                        if (writeRow != r) {
-                            grid[r][c] = -1;
-                        }
-                        writeRow--;
+                int r = ROWS - 1;
+                while (r >= 0) {
+                    if (blocked[r][c]) {
+                        r--;
+                        continue;
                     }
-                }
-                for (int r = writeRow; r >= 0; r--) {
-                    grid[r][c] = random.nextInt(PALETTE.length);
+                    int segBottom = r;
+                    while (r >= 0 && !blocked[r][c]) {
+                        r--;
+                    }
+                    int segTop = r + 1;
+
+                    int writeRow = segBottom;
+                    for (int cur = segBottom; cur >= segTop; cur--) {
+                        if (grid[cur][c] >= 0) {
+                            grid[writeRow][c] = grid[cur][c];
+                            if (writeRow != cur) {
+                                grid[cur][c] = -1;
+                            }
+                            writeRow--;
+                        }
+                    }
+                    for (int cur = writeRow; cur >= segTop; cur--) {
+                        grid[cur][c] = random.nextInt(PALETTE.length);
+                    }
                 }
             }
 

@@ -15,6 +15,10 @@ public class AiMoveAdvisor {
     }
 
     public Move findBestMove(int[][] grid) {
+        return findBestMove(grid, null);
+    }
+
+    public Move findBestMove(int[][] grid, boolean[][] blocked) {
         if (grid == null || grid.length == 0 || grid[0].length == 0) {
             return null;
         }
@@ -44,6 +48,9 @@ public class AiMoveAdvisor {
 
             @Override
             public void swapTypes(int r1, int c1, int r2, int c2) {
+                if (isBlocked(r1, c1) || isBlocked(r2, c2)) {
+                    return;
+                }
                 int tmp = grid[r1][c1];
                 grid[r1][c1] = grid[r2][c2];
                 grid[r2][c2] = tmp;
@@ -51,7 +58,7 @@ public class AiMoveAdvisor {
 
             @Override
             public int evaluateMatchesAndClearScore() {
-                return countMatches(grid) * 60;
+                return countMatches(grid, blocked) * 60;
             }
 
             @Override
@@ -59,6 +66,10 @@ public class AiMoveAdvisor {
                 for (int r = 0; r < rows; r++) {
                     System.arraycopy(types[r], 0, grid[r], 0, cols);
                 }
+            }
+
+            private boolean isBlocked(int r, int c) {
+                return blocked != null && r >= 0 && r < rows && c >= 0 && c < cols && blocked[r][c];
             }
         };
 
@@ -92,6 +103,10 @@ public class AiMoveAdvisor {
     }
 
     private Move simulateSwap(BoardAdapter adapter, int r1, int c1, int r2, int c2) {
+        if (adapter.typeIdAt(r1, c1) < 0 || adapter.typeIdAt(r2, c2) < 0) {
+            return null;
+        }
+
         boolean sameType = adapter.typeIdAt(r1, c1) == adapter.typeIdAt(r2, c2);
         boolean hasSuper = adapter.isSuperTileAt(r1, c1) || adapter.isSuperTileAt(r2, c2);
 
@@ -152,39 +167,47 @@ public class AiMoveAdvisor {
         return copy;
     }
 
-    private int countMatches(int[][] board) {
+    private int countMatches(int[][] board, boolean[][] blocked) {
         int rows = board.length;
         int cols = board[0].length;
         boolean[][] marked = new boolean[rows][cols];
 
         for (int r = 0; r < rows; r++) {
-            int run = 1;
-            for (int c = 1; c <= cols; c++) {
-                if (c < cols && board[r][c] >= 0 && board[r][c] == board[r][c - 1]) {
+            int run = 0;
+            int runColor = -1;
+            for (int c = 0; c <= cols; c++) {
+                boolean isBlocked = c < cols && blocked != null && blocked[r][c];
+                int val = (c < cols && !isBlocked) ? board[r][c] : -1;
+                if (val >= 0 && val == runColor) {
                     run++;
                 } else {
-                    if (run >= 3 && board[r][c - 1] >= 0) {
+                    if (run >= 3 && runColor >= 0) {
                         for (int k = c - run; k < c; k++) {
                             marked[r][k] = true;
                         }
                     }
-                    run = 1;
+                    runColor = val;
+                    run = (val >= 0) ? 1 : 0;
                 }
             }
         }
 
         for (int c = 0; c < cols; c++) {
-            int run = 1;
-            for (int r = 1; r <= rows; r++) {
-                if (r < rows && board[r][c] >= 0 && board[r][c] == board[r - 1][c]) {
+            int run = 0;
+            int runColor = -1;
+            for (int r = 0; r <= rows; r++) {
+                boolean isBlocked = r < rows && blocked != null && blocked[r][c];
+                int val = (r < rows && !isBlocked) ? board[r][c] : -1;
+                if (val >= 0 && val == runColor) {
                     run++;
                 } else {
-                    if (run >= 3 && board[r - 1][c] >= 0) {
+                    if (run >= 3 && runColor >= 0) {
                         for (int k = r - run; k < r; k++) {
                             marked[k][c] = true;
                         }
                     }
-                    run = 1;
+                    runColor = val;
+                    run = (val >= 0) ? 1 : 0;
                 }
             }
         }

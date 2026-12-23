@@ -18,18 +18,18 @@ public class GameLevel {
     public GameLevel(int targetScore, int difficulty, int wallsCount, boolean infiniteMode, double superTileChance) {
         this.targetScore = Math.max(100, targetScore);
         this.difficulty = difficulty;
-        this.wallsCount = Math.min(30, Math.max(0, wallsCount));
+        this.wallsCount = Math.min(20, Math.max(0, wallsCount));
         this.infiniteMode = infiniteMode;
         this.superTileChance = Math.max(0.0, Math.min(1.0, superTileChance));
     }
 
     private static int defaultWallsForDifficulty(int difficulty) {
         return switch (difficulty) {
-            case 1 -> 0;
-            case 2 -> 6;
-            case 3 -> 12;
-            case 4 -> 8;
-            default -> 6;
+            case 1 -> 2;  // 1 уровень: лёгкий старт
+            case 2 -> 5;  // 2 уровень: средний
+            case 3 -> 8;  // 3 уровень: посложнее
+            case 4 -> 6;  // бесконечный режим
+            default -> 4;
         };
     }
 
@@ -58,8 +58,8 @@ public class GameLevel {
     public boolean isInfiniteMode() {
         return infiniteMode;
     }
-    public double
-    getSuperTileProbability() {
+
+    public double getSuperTileProbability() {
         return superTileChance;
     }
 
